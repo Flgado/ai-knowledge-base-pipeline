@@ -15,8 +15,8 @@ override.tf.json
 *_override.tf.json
 
 # Lambda build artifacts
-../lambdas/hello-world/bootstrap
-../lambdas/hello-world/lambda.zip
+lambdas/*/bootstrap
+lambdas/*/lambda.zip
 
 # Test files
 manifest.json

@@ -13,11 +13,24 @@ help:
 
 # Build Lambda function
 build:
-	@echo "Building Lambda function..."
+	@echo "Building Lambda functions..."
+	@echo "Building hello-world Lambda..."
 	cd lambdas/hello-world && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
 	zip -j lambda.zip bootstrap
-	@echo "Lambda built successfully!"
+	@echo "Building store-token Lambda..."
+	cd lambdas/store-token && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
+	@echo "Building textract-callback Lambda..."
+	cd lambdas/textract-callback && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
+	@echo "Building textract-results Lambda..."
+	cd lambdas/textract-results && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
+	@echo "All Lambdas built successfully!"
 
 # Initialize Terraform
 init:
@@ -49,6 +62,12 @@ clean:
 	@echo "Cleaning build artifacts..."
 	rm -f lambdas/hello-world/bootstrap
 	rm -f lambdas/hello-world/lambda.zip
+	rm -f lambdas/store-token/bootstrap
+	rm -f lambdas/store-token/lambda.zip
+	rm -f lambdas/textract-callback/bootstrap
+	rm -f lambdas/textract-callback/lambda.zip
+	rm -f lambdas/textract-results/bootstrap
+	rm -f lambdas/textract-results/lambda.zip
 	@echo "Clean complete!"
 
 # Test the pipeline by uploading a manifest

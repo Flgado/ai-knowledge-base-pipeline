@@ -1,5 +1,85 @@
 # Pipeline Module - Step Functions workflow with Lambda and EventBridge
 
+# =============================================================================
+# DynamoDB Table for Task Tokens
+# =============================================================================
+resource "aws_dynamodb_table" "task_tokens" {
+  name           = "${var.project_name}-task-tokens"
+  billing_mode   = "PAY_PER_REQUEST"
+  hash_key       = "JobId"
+
+  attribute {
+    name = "JobId"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "TTL"
+    enabled        = true
+  }
+
+  tags = {
+    Name = "${var.project_name} Task Tokens Table"
+  }
+}
+
+# =============================================================================
+# SNS Topic for Textract Completion Notifications
+# =============================================================================
+resource "aws_sns_topic" "textract_completion" {
+  name         = "${var.project_name}-textract-completion"
+  display_name = "Textract Analysis Completion Notifications"
+
+  tags = {
+    Name = "${var.project_name} Textract Completion Topic"
+  }
+}
+
+# IAM role for Textract to publish to SNS
+resource "aws_iam_role" "textract_service_role" {
+  name = "${var.project_name}-textract-service-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "textract.amazonaws.com"
+        }
+      }
+    ]
+  })
+
+  tags = {
+    Name = "${var.project_name} Textract Service Role"
+  }
+}
+
+# Policy for Textract to publish to SNS
+resource "aws_iam_role_policy" "textract_sns_publish" {
+  name = "textract-sns-publish-policy"
+  role = aws_iam_role.textract_service_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "sns:Publish"
+        ]
+        Resource = aws_sns_topic.textract_completion.arn
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# Lambda Functions
+# =============================================================================
+
 # IAM role for Lambda
 resource "aws_iam_role" "lambda_role" {
   name = "${var.project_name}-lambda-role"
@@ -28,42 +108,204 @@ resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   role       = aws_iam_role.lambda_role.name
 }
 
-# CloudWatch Log Group for Lambda
-resource "aws_cloudwatch_log_group" "lambda_logs" {
-  name              = "/aws/lambda/${var.project_name}-hello-world"
+# -----------------------------------------------------------------------------
+# Lambda: Store Token
+# -----------------------------------------------------------------------------
+
+# CloudWatch Log Group for Store Token Lambda
+resource "aws_cloudwatch_log_group" "store_token_logs" {
+  name              = "/aws/lambda/${var.project_name}-store-token"
   retention_in_days = 7
 
   tags = {
-    Name = "${var.project_name} Lambda Logs"
+    Name = "${var.project_name} Store Token Lambda Logs"
   }
 }
 
-# Lambda Function
-resource "aws_lambda_function" "hello_world" {
-  filename         = "${path.module}/../../lambdas/hello-world/lambda.zip"
-  function_name    = "${var.project_name}-hello-world"
+# Lambda Function: Store Token
+resource "aws_lambda_function" "store_token" {
+  filename         = "${path.module}/../../lambdas/store-token/lambda.zip"
+  function_name    = "${var.project_name}-store-token"
   role            = aws_iam_role.lambda_role.arn
   handler         = "bootstrap"
-  source_code_hash = filebase64sha256("${path.module}/../../lambdas/hello-world/lambda.zip")
+  source_code_hash = filebase64sha256("${path.module}/../../lambdas/store-token/lambda.zip")
   runtime         = "provided.al2023"
   timeout         = 30
   memory_size     = 256
 
   environment {
     variables = {
-      ENVIRONMENT = var.environment
+      DYNAMODB_TABLE = aws_dynamodb_table.task_tokens.name
     }
   }
 
   depends_on = [
-    aws_cloudwatch_log_group.lambda_logs
+    aws_cloudwatch_log_group.store_token_logs
   ]
 
   tags = {
-    Name = "${var.project_name} Hello World Lambda"
+    Name = "${var.project_name} Store Token Lambda"
   }
 }
 
+# -----------------------------------------------------------------------------
+# Lambda: Textract Callback Handler
+# -----------------------------------------------------------------------------
+
+# CloudWatch Log Group for Textract Callback Lambda
+resource "aws_cloudwatch_log_group" "textract_callback_logs" {
+  name              = "/aws/lambda/${var.project_name}-textract-callback"
+  retention_in_days = 7
+
+  tags = {
+    Name = "${var.project_name} Textract Callback Lambda Logs"
+  }
+}
+
+# Lambda Function: Textract Callback
+resource "aws_lambda_function" "textract_callback" {
+  filename         = "${path.module}/../../lambdas/textract-callback/lambda.zip"
+  function_name    = "${var.project_name}-textract-callback"
+  role            = aws_iam_role.lambda_role.arn
+  handler         = "bootstrap"
+  source_code_hash = filebase64sha256("${path.module}/../../lambdas/textract-callback/lambda.zip")
+  runtime         = "provided.al2023"
+  timeout         = 30
+  memory_size     = 256
+
+  environment {
+    variables = {
+      DYNAMODB_TABLE = aws_dynamodb_table.task_tokens.name
+    }
+  }
+
+  depends_on = [
+    aws_cloudwatch_log_group.textract_callback_logs
+  ]
+
+  tags = {
+    Name = "${var.project_name} Textract Callback Lambda"
+  }
+}
+
+# SNS subscription for Textract callback Lambda
+resource "aws_sns_topic_subscription" "textract_callback_subscription" {
+  topic_arn = aws_sns_topic.textract_completion.arn
+  protocol  = "lambda"
+  endpoint  = aws_lambda_function.textract_callback.arn
+}
+
+# Permission for SNS to invoke Lambda
+resource "aws_lambda_permission" "allow_sns_invoke_textract_callback" {
+  statement_id  = "AllowExecutionFromSNS"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.textract_callback.function_name
+  principal     = "sns.amazonaws.com"
+  source_arn    = aws_sns_topic.textract_completion.arn
+}
+
+# -----------------------------------------------------------------------------
+# Lambda: Textract Results Reader
+# -----------------------------------------------------------------------------
+
+# CloudWatch Log Group for Textract Results Lambda
+resource "aws_cloudwatch_log_group" "textract_results_logs" {
+  name              = "/aws/lambda/${var.project_name}-textract-results"
+  retention_in_days = 7
+
+  tags = {
+    Name = "${var.project_name} Textract Results Lambda Logs"
+  }
+}
+
+# Lambda Function: Textract Results
+resource "aws_lambda_function" "textract_results" {
+  filename         = "${path.module}/../../lambdas/textract-results/lambda.zip"
+  function_name    = "${var.project_name}-textract-results"
+  role            = aws_iam_role.lambda_role.arn
+  handler         = "bootstrap"
+  source_code_hash = filebase64sha256("${path.module}/../../lambdas/textract-results/lambda.zip")
+  runtime         = "provided.al2023"
+  timeout         = 60
+  memory_size     = 512
+
+  depends_on = [
+    aws_cloudwatch_log_group.textract_results_logs
+  ]
+
+  tags = {
+    Name = "${var.project_name} Textract Results Lambda"
+  }
+}
+
+# =============================================================================
+# IAM Policies for Lambda Functions
+# =============================================================================
+
+# Policy for Lambda to access DynamoDB
+resource "aws_iam_role_policy" "lambda_dynamodb" {
+  name = "lambda-dynamodb-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:DeleteItem"
+        ]
+        Resource = aws_dynamodb_table.task_tokens.arn
+      }
+    ]
+  })
+}
+
+# Policy for Lambda to send task success to Step Functions
+resource "aws_iam_role_policy" "lambda_sfn_task_success" {
+  name = "lambda-sfn-task-success-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "states:SendTaskSuccess",
+          "states:SendTaskFailure"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Policy for Lambda to call Textract
+resource "aws_iam_role_policy" "lambda_textract" {
+  name = "lambda-textract-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "textract:GetDocumentAnalysis",
+          "textract:StartDocumentAnalysis"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# Step Functions
+# =============================================================================
 
 # IAM role for Step Functions
 resource "aws_iam_role" "sfn_role" {
@@ -100,7 +342,100 @@ resource "aws_iam_role_policy" "sfn_lambda_invoke" {
         Action = [
           "lambda:InvokeFunction"
         ]
-        Resource = aws_lambda_function.hello_world.arn
+        Resource = [
+          aws_lambda_function.store_token.arn,
+          aws_lambda_function.textract_results.arn
+        ]
+      }
+    ]
+  })
+}
+
+# Policy for Step Functions to call Textract
+resource "aws_iam_role_policy" "sfn_textract" {
+  name = "sfn-textract-policy"
+  role = aws_iam_role.sfn_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "textract:StartDocumentAnalysis",
+          "textract:GetDocumentAnalysis"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Policy for Step Functions to access DynamoDB
+resource "aws_iam_role_policy" "sfn_dynamodb" {
+  name = "sfn-dynamodb-policy"
+  role = aws_iam_role.sfn_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:PutItem",
+          "dynamodb:GetItem"
+        ]
+        Resource = aws_dynamodb_table.task_tokens.arn
+      }
+    ]
+  })
+}
+
+# Policy for Step Functions to read from S3 (for DistributedMap)
+resource "aws_iam_role_policy" "sfn_s3_read" {
+  name = "sfn-s3-read-policy"
+  role = aws_iam_role.sfn_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:ListBucket"
+        ]
+        Resource = [
+          "arn:aws:s3:::${var.manifest_bucket_name}",
+          "arn:aws:s3:::${var.manifest_bucket_name}/*"
+        ]
+      }
+    ]
+  })
+}
+
+# Policy for Step Functions to start child executions (for DistributedMap)
+resource "aws_iam_role_policy" "sfn_start_execution" {
+  name = "sfn-start-execution-policy"
+  role = aws_iam_role.sfn_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "states:StartExecution"
+        ]
+        Resource = aws_sfn_state_machine.simple_state_machine.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "states:DescribeExecution",
+          "states:StopExecution"
+        ]
+        Resource = "*"
       }
     ]
   })
@@ -149,21 +484,115 @@ resource "aws_sfn_state_machine" "simple_state_machine" {
   role_arn = aws_iam_role.sfn_role.arn
 
   definition = jsonencode({
-    Comment = "Simple Hello World State Machine"
-    StartAt = "HelloWorld"
+    Comment = "Textract Batch Processing with DistributedMap"
+    StartAt = "DistributedMap"
     States = {
-      HelloWorld = {
-        Type     = "Task"
-        Resource = "arn:aws:states:::lambda:invoke"
-        Parameters = {
-          FunctionName = aws_lambda_function.hello_world.arn
-          Payload = {
-            "bucket.$"       = "$.bucket"
-            "manifestFile.$" = "$.manifestFile"
+      # DistributedMap reads manifest.json and processes each file in parallel
+      DistributedMap = {
+        Type            = "Map"
+        ItemProcessor = {
+          ProcessorConfig = {
+            Mode = "DISTRIBUTED"
+            ExecutionType = "STANDARD"
+          }
+          StartAt = "StartTextractJob"
+          States = {
+            # Start Textract document analysis
+            StartTextractJob = {
+              Type     = "Task"
+              Resource = "arn:aws:states:::aws-sdk:textract:startDocumentAnalysis"
+              Parameters = {
+                "DocumentLocation" = {
+                  "S3Object" = {
+                    "Bucket" = var.manifest_bucket_name
+                    "Name.$" = "$.filename"
+                  }
+                }
+                "FeatureTypes" = ["LAYOUT"]
+                "NotificationChannel" = {
+                  "RoleArn"    = aws_iam_role.textract_service_role.arn
+                  "SnsTopicArn" = aws_sns_topic.textract_completion.arn
+                }
+              }
+              ResultPath = "$.textractOutput"
+              Next       = "StoreTaskTokenAndWait"
+              Catch = [{
+                ErrorEquals = ["States.ALL"]
+                Next        = "HandleError"
+              }]
+            }
+
+            # Store task token in DynamoDB and wait for callback
+            StoreTaskTokenAndWait = {
+              Type     = "Task"
+              Resource = "arn:aws:states:::aws-sdk:dynamodb:putItem.waitForTaskToken"
+              Parameters = {
+                "TableName" = aws_dynamodb_table.task_tokens.name
+                "Item" = {
+                  "JobId" = {
+                    "S.$" = "$.textractOutput.JobId"
+                  }
+                  "TaskToken" = {
+                    "S.$" = "$$.Task.Token"
+                  }
+                  "OriginalFile" = {
+                    "S.$" = "$.filename"
+                  }
+                  "CreatedAt" = {
+                    "S.$" = "$$.State.EnteredTime"
+                  }
+                }
+              }
+              ResultPath = "$.callbackResult"
+              Next       = "FetchTextractResults"
+              Catch = [{
+                ErrorEquals = ["States.ALL"]
+                Next        = "HandleError"
+              }]
+            }
+
+            # Fetch Textract results after callback
+            FetchTextractResults = {
+              Type     = "Task"
+              Resource = aws_lambda_function.textract_results.arn
+              Parameters = {
+                "JobId.$"        = "$.callbackResult.JobId"
+                "Status.$"       = "$.callbackResult.Status"
+                "OriginalFile.$" = "$.callbackResult.OriginalFile"
+              }
+              ResultPath = "$.textractResults"
+              End        = true
+              Catch = [{
+                ErrorEquals = ["States.ALL"]
+                Next        = "HandleError"
+              }]
+            }
+
+            # Error handling state
+            HandleError = {
+              Type  = "Fail"
+              Error = "TextractProcessingFailed"
+              Cause = "Failed to process document with Textract"
+            }
           }
         }
-        OutputPath = "$.Payload"
-        End        = true
+
+        # ItemReader configuration for reading manifest.json from S3
+        ItemReader = {
+          Resource = "arn:aws:states:::s3:getObject"
+          ReaderConfig = {
+            InputType = "JSON"
+          }
+          Parameters = {
+            "Bucket" = var.manifest_bucket_name
+            "Key"    = "manifest.json"
+          }
+        }
+
+        MaxConcurrency = 10
+        Label          = "ProcessFiles"
+        ResultPath     = "$.mapResults"
+        End            = true
       }
     }
   })
@@ -237,11 +666,7 @@ resource "aws_cloudwatch_event_rule" "manifest_upload" {
         name = [var.manifest_bucket_name]
       }
       object = {
-        key = [
-          {
-            suffix = ".json"
-          }
-        ]
+        key = ["manifest.json"]
       }
     }
   })
@@ -257,16 +682,5 @@ resource "aws_cloudwatch_event_target" "sfn_target" {
   arn      = aws_sfn_state_machine.simple_state_machine.arn
   role_arn = aws_iam_role.eventbridge_role.arn
 
-  input_transformer {
-    input_paths = {
-      bucket       = "$.detail.bucket.name"
-      manifestFile = "$.detail.object.key"
-    }
-    input_template = <<-EOT
-      {
-        "bucket": <bucket>,
-        "manifestFile": <manifestFile>
-      }
-    EOT
-  }
+  # No input transformer needed - DistributedMap reads manifest.json directly
 }
