@@ -15,22 +15,22 @@ resource "aws_s3_bucket_notification" "manifest_bucket_notifications" {
   eventbridge = true
 }
 
-# # Bucket for Bedrock batch outputs (for future expansion)
-# resource "aws_s3_bucket" "bedrock_output_bucket" {
-#   bucket = "bedrock-output-${var.account_id}-${var.region}"
+# Bucket for Textract outputs
+resource "aws_s3_bucket" "textract_output_bucket" {
+  bucket = "textract-output-${var.account_id}-${var.region}"
 
-#   tags = {
-#     Name        = "Bedrock Output Bucket"
-#     Environment = var.environment
-#   }
-# }
+  tags = {
+    Name        = "Textract Output Bucket"
+    Environment = var.environment
+  }
+}
 
-# # Bucket for Textract outputs (for future expansion)
-# resource "aws_s3_bucket" "textract_output_bucket" {
-#   bucket = "textract-output-${var.account_id}-${var.region}"
+# Bucket for Bedrock batch files and outputs
+resource "aws_s3_bucket" "bedrock_batch_bucket" {
+  bucket = "bedrock-batch-${var.account_id}-${var.region}"
 
-#   tags = {
-#     Name        = "Textract Output Bucket"
-#     Environment = var.environment
-#   }
-# }
+  tags = {
+    Name        = "Bedrock Batch Bucket"
+    Environment = var.environment
+  }
+}

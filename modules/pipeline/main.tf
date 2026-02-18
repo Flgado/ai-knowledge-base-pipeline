@@ -229,12 +229,59 @@ resource "aws_lambda_function" "textract_results" {
   timeout         = 60
   memory_size     = 512
 
+  environment {
+    variables = {
+      OUTPUT_BUCKET = var.textract_output_bucket_name
+    }
+  }
+
   depends_on = [
     aws_cloudwatch_log_group.textract_results_logs
   ]
 
   tags = {
     Name = "${var.project_name} Textract Results Lambda"
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Lambda: Prepare Bedrock Batch
+# -----------------------------------------------------------------------------
+
+# CloudWatch Log Group for Prepare Bedrock Batch Lambda
+resource "aws_cloudwatch_log_group" "prepare_bedrock_batch_logs" {
+  name              = "/aws/lambda/${var.project_name}-prepare-bedrock-batch"
+  retention_in_days = 7
+
+  tags = {
+    Name = "${var.project_name} Prepare Bedrock Batch Lambda Logs"
+  }
+}
+
+# Lambda Function: Prepare Bedrock Batch
+resource "aws_lambda_function" "prepare_bedrock_batch" {
+  filename         = "${path.module}/../../lambdas/prepare-bedrock-batch/lambda.zip"
+  function_name    = "${var.project_name}-prepare-bedrock-batch"
+  role            = aws_iam_role.lambda_role.arn
+  handler         = "bootstrap"
+  source_code_hash = filebase64sha256("${path.module}/../../lambdas/prepare-bedrock-batch/lambda.zip")
+  runtime         = "provided.al2023"
+  timeout         = 300
+  memory_size     = 1024
+
+  environment {
+    variables = {
+      TEXTRACT_BUCKET = var.textract_output_bucket_name
+      BEDROCK_BUCKET  = var.bedrock_batch_bucket_name
+    }
+  }
+
+  depends_on = [
+    aws_cloudwatch_log_group.prepare_bedrock_batch_logs
+  ]
+
+  tags = {
+    Name = "${var.project_name} Prepare Bedrock Batch Lambda"
   }
 }
 
@@ -303,6 +350,32 @@ resource "aws_iam_role_policy" "lambda_textract" {
   })
 }
 
+# Policy for Lambda to access S3 buckets
+resource "aws_iam_role_policy" "lambda_s3_access" {
+  name = "lambda-s3-access-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:ListBucket"
+        ]
+        Resource = [
+          "arn:aws:s3:::${var.textract_output_bucket_name}",
+          "arn:aws:s3:::${var.textract_output_bucket_name}/*",
+          "arn:aws:s3:::${var.bedrock_batch_bucket_name}",
+          "arn:aws:s3:::${var.bedrock_batch_bucket_name}/*"
+        ]
+      }
+    ]
+  })
+}
+
 # =============================================================================
 # Step Functions
 # =============================================================================
@@ -344,7 +417,8 @@ resource "aws_iam_role_policy" "sfn_lambda_invoke" {
         ]
         Resource = [
           aws_lambda_function.store_token.arn,
-          aws_lambda_function.textract_results.arn
+          aws_lambda_function.textract_results.arn,
+          aws_lambda_function.prepare_bedrock_batch.arn
         ]
       }
     ]
@@ -592,7 +666,32 @@ resource "aws_sfn_state_machine" "simple_state_machine" {
         MaxConcurrency = 10
         Label          = "ProcessFiles"
         ResultPath     = "$.mapResults"
-        End            = true
+        Next           = "PrepareBedrockBatch"
+      }
+
+      # After all files are processed, prepare Bedrock batch file
+      PrepareBedrockBatch = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::lambda:invoke"
+        Parameters = {
+          FunctionName = aws_lambda_function.prepare_bedrock_batch.arn
+          Payload = {
+            "mapResults.$" = "$.mapResults"
+          }
+        }
+        OutputPath = "$.Payload"
+        End        = true
+        Catch = [{
+          ErrorEquals = ["States.ALL"]
+          Next        = "HandleBedrockError"
+        }]
+      }
+
+      # Error handling for Bedrock preparation
+      HandleBedrockError = {
+        Type  = "Fail"
+        Error = "BedrockBatchPreparationFailed"
+        Cause = "Failed to prepare Bedrock batch file"
       }
     }
   })

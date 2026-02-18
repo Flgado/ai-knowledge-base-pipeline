@@ -14,10 +14,6 @@ help:
 # Build Lambda function
 build:
 	@echo "Building Lambda functions..."
-	@echo "Building hello-world Lambda..."
-	cd lambdas/hello-world && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
-	zip -j lambda.zip bootstrap
 	@echo "Building store-token Lambda..."
 	cd lambdas/store-token && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
@@ -28,6 +24,10 @@ build:
 	zip -j lambda.zip bootstrap
 	@echo "Building textract-results Lambda..."
 	cd lambdas/textract-results && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
+	@echo "Building prepare-bedrock-batch Lambda..."
+	cd lambdas/prepare-bedrock-batch && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
 	zip -j lambda.zip bootstrap
 	@echo "All Lambdas built successfully!"

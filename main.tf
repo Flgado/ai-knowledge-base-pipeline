@@ -29,10 +29,14 @@ module "knowledge_base" {
 module "pipeline" {
   source = "./modules/pipeline"
 
-  project_name         = var.project_name
-  environment          = var.environment
-  manifest_bucket_name = module.knowledge_base.manifest_bucket_name
-  manifest_bucket_arn  = module.knowledge_base.manifest_bucket_arn
+  project_name                 = var.project_name
+  environment                  = var.environment
+  manifest_bucket_name         = module.knowledge_base.manifest_bucket_name
+  manifest_bucket_arn          = module.knowledge_base.manifest_bucket_arn
+  textract_output_bucket_name  = module.knowledge_base.textract_output_bucket_name
+  textract_output_bucket_arn   = module.knowledge_base.textract_output_bucket_arn
+  bedrock_batch_bucket_name    = module.knowledge_base.bedrock_batch_bucket_name
+  bedrock_batch_bucket_arn     = module.knowledge_base.bedrock_batch_bucket_arn
 
   # Module depends on knowledge_base to ensure buckets are created first
   depends_on = [module.knowledge_base]

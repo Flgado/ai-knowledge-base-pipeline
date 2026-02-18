@@ -18,3 +18,23 @@ variable "manifest_bucket_arn" {
   description = "ARN of the S3 bucket containing manifest files"
   type        = string
 }
+
+variable "textract_output_bucket_name" {
+  description = "Name of the S3 bucket for Textract output files"
+  type        = string
+}
+
+variable "textract_output_bucket_arn" {
+  description = "ARN of the S3 bucket for Textract output files"
+  type        = string
+}
+
+variable "bedrock_batch_bucket_name" {
+  description = "Name of the S3 bucket for Bedrock batch files"
+  type        = string
+}
+
+variable "bedrock_batch_bucket_arn" {
+  description = "ARN of the S3 bucket for Bedrock batch files"
+  type        = string
+}
