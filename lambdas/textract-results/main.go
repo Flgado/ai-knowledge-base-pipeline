@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/textract"
 	"github.com/aws/aws-sdk-go-v2/service/textract/types"
 	"github.com/aws/aws-sdk-go/aws"
@@ -26,10 +31,25 @@ type OutputResponse struct {
 	PagesProcessed     int    `json:"PagesProcessed"`
 	TotalBlocks        int    `json:"TotalBlocks"`
 	TextLinesExtracted int    `json:"TextLinesExtracted"`
+	S3OutputKey        string `json:"S3OutputKey"`
 	Message            string `json:"message"`
 }
 
-var textractClient *textract.Client
+type TextractResult struct {
+	JobID              string   `json:"jobId"`
+	OriginalFile       string   `json:"originalFile"`
+	PagesProcessed     int      `json:"pagesProcessed"`
+	TotalBlocks        int      `json:"totalBlocks"`
+	TextLinesExtracted int      `json:"textLinesExtracted"`
+	TextLines          []string `json:"textLines"`
+	FullText           string   `json:"fullText"`
+}
+
+var (
+	textractClient *textract.Client
+	s3Client       *s3.Client
+	outputBucket   string
+)
 
 func init() {
 	cfg, err := config.LoadDefaultConfig(context.TODO())
@@ -38,6 +58,12 @@ func init() {
 	}
 
 	textractClient = textract.NewFromConfig(cfg)
+	s3Client = s3.NewFromConfig(cfg)
+	outputBucket = os.Getenv("OUTPUT_BUCKET")
+
+	if outputBucket == "" {
+		log.Fatal("OUTPUT_BUCKET environment variable is required")
+	}
 }
 
 func handler(ctx context.Context, event InputEvent) (*OutputResponse, error) {
@@ -93,6 +119,7 @@ func handler(ctx context.Context, event InputEvent) (*OutputResponse, error) {
 
 	// Extract text lines
 	textLines := extractTextLines(allBlocks)
+	fullText := strings.Join(textLines, "\n")
 
 	// Print summary
 	printSeparator()
@@ -125,6 +152,22 @@ func handler(ctx context.Context, event InputEvent) (*OutputResponse, error) {
 
 	printSeparator()
 
+	// Save results to S3
+	s3Key, err := saveToS3(ctx, TextractResult{
+		JobID:              event.JobID,
+		OriginalFile:       event.OriginalFile,
+		PagesProcessed:     pagesProcessed,
+		TotalBlocks:        len(allBlocks),
+		TextLinesExtracted: len(textLines),
+		TextLines:          textLines,
+		FullText:           fullText,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to save results to S3: %w", err)
+	}
+
+	log.Printf("✅ Saved Textract results to S3: %s", s3Key)
+
 	return &OutputResponse{
 		StatusCode:         200,
 		JobID:              event.JobID,
@@ -132,8 +175,35 @@ func handler(ctx context.Context, event InputEvent) (*OutputResponse, error) {
 		PagesProcessed:     pagesProcessed,
 		TotalBlocks:        len(allBlocks),
 		TextLinesExtracted: len(textLines),
-		Message:            "Successfully fetched and printed Textract results",
+		S3OutputKey:        s3Key,
+		Message:            "Successfully fetched and saved Textract results to S3",
 	}, nil
+}
+
+func saveToS3(ctx context.Context, result TextractResult) (string, error) {
+	// Create S3 key: textract-results/{original-filename-without-extension}.json
+	baseFileName := filepath.Base(result.OriginalFile)
+	nameWithoutExt := strings.TrimSuffix(baseFileName, filepath.Ext(baseFileName))
+	s3Key := fmt.Sprintf("textract-results/%s.json", nameWithoutExt)
+
+	// Marshal to JSON
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+
+	// Upload to S3
+	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(outputBucket),
+		Key:         aws.String(s3Key),
+		Body:        bytes.NewReader(jsonData),
+		ContentType: aws.String("application/json"),
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to upload to S3: %w", err)
+	}
+
+	return s3Key, nil
 }
 
 func extractTextLines(blocks []types.Block) []string {
