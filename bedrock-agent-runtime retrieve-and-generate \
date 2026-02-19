@@ -1,0 +1,37 @@
+{
+    "citations": [
+        {
+            "generatedResponsePart": {
+                "textResponsePart": {
+                    "span": {
+                        "end": 336,
+                        "start": 0
+                    },
+                    "text": "Based on the retrieved results, the gym membership prices are as follows:\n\n- **Standard Membership**: $50 per month\n- **Premium Membership**: $80 per month\n- **Family Membership**: $120 per month\n- **Student Membership**: $30 per month\n- **Senior Membership**: $40 per month\n\nThese prices are detailed in the \"club-pricing.pdf\" document"
+                }
+            },
+            "retrievedReferences": [
+                {
+                    "content": {
+                        "text": "[   { \"filename\": \"cancellation-policy.pdf\" },   { \"filename\": \"Club-class-schedule.pdf\" },   { \"filename\": \"club-facilities.pdf\" },   { \"filename\": \"club-pricing.pdf\" } ]"
+                    },
+                    "location": {
+                        "s3Location": {
+                            "uri": "s3://manifest-bucket-717875947258-eu-west-1/manifest.json"
+                        },
+                        "type": "S3"
+                    },
+                    "metadata": {
+                        "x-amz-bedrock-kb-source-file-modality": "TEXT",
+                        "x-amz-bedrock-kb-chunk-id": "b21602a5-64f5-4006-8be2-e627a6aa5bd1",
+                        "x-amz-bedrock-kb-data-source-id": "SHB18DADVC"
+                    }
+                }
+            ]
+        }
+    ],
+    "output": {
+        "text": "Based on the retrieved results, the gym membership prices are as follows:\n\n- **Standard Membership**: $50 per month\n- **Premium Membership**: $80 per month\n- **Family Membership**: $120 per month\n- **Student Membership**: $30 per month\n- **Senior Membership**: $40 per month\n\nThese prices are detailed in the \"club-pricing.pdf\" document."
+    },
+    "sessionId": "433447b4-e5cc-4893-9f23-ad281da1ac35"
+}

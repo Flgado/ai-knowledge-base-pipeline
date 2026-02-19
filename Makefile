@@ -38,6 +38,10 @@ build:
 	cd lambdas/bedrock-extractor && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
 	zip -j lambda.zip bootstrap
+	@echo "Building enrich-documents Lambda..."
+	cd lambdas/enrich-documents && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
 	@echo "All Lambdas built successfully!"
 
 # Initialize Terraform
@@ -76,6 +80,8 @@ clean:
 	rm -f lambdas/textract-callback/lambda.zip
 	rm -f lambdas/textract-results/bootstrap
 	rm -f lambdas/textract-results/lambda.zip
+	rm -f lambdas/enrich-documents/bootstrap
+	rm -f lambdas/enrich-documents/lambda.zip
 	@echo "Clean complete!"
 
 # Test the pipeline by uploading a manifest

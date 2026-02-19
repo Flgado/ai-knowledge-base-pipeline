@@ -42,7 +42,17 @@ variable "bedrock_batch_bucket_arn" {
 variable "bedrock_model_id" {
   description = "Bedrock model ID to use for batch inference"
   type        = string
-  default     = "amazon.nova-pro-v1:0"
+  default     = "eu.amazon.nova-pro-v1:0"
+}
+
+variable "knowledge_base_id" {
+  description = "ID of the Bedrock Knowledge Base to sync after processing"
+  type        = string
+}
+
+variable "data_source_id" {
+  description = "ID of the Bedrock Knowledge Base data source"
+  type        = string
 }
 
 

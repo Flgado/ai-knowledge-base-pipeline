@@ -248,6 +248,44 @@ resource "aws_lambda_function" "textract_results" {
 # Lambda: Prepare Bedrock Batch
 # -----------------------------------------------------------------------------
 
+# CloudWatch Log Group for Enrich Documents Lambda
+resource "aws_cloudwatch_log_group" "enrich_documents_logs" {
+  name              = "/aws/lambda/${var.project_name}-enrich-documents"
+  retention_in_days = 7
+
+  tags = {
+    Name = "${var.project_name} Enrich Documents Lambda Logs"
+  }
+}
+
+# Lambda Function: Enrich Documents (inline Nova Pro calls)
+resource "aws_lambda_function" "enrich_documents" {
+  filename         = "${path.module}/../../lambdas/enrich-documents/lambda.zip"
+  function_name    = "${var.project_name}-enrich-documents"
+  role             = aws_iam_role.lambda_role.arn
+  handler          = "bootstrap"
+  source_code_hash = filebase64sha256("${path.module}/../../lambdas/enrich-documents/lambda.zip")
+  runtime          = "provided.al2023"
+  timeout          = 300
+  memory_size      = 512
+
+  environment {
+    variables = {
+      TEXTRACT_BUCKET  = var.textract_output_bucket_name
+      MANIFEST_BUCKET  = var.manifest_bucket_name
+      BEDROCK_MODEL_ID = var.bedrock_model_id
+    }
+  }
+
+  depends_on = [
+    aws_cloudwatch_log_group.enrich_documents_logs
+  ]
+
+  tags = {
+    Name = "${var.project_name} Enrich Documents Lambda"
+  }
+}
+
 # CloudWatch Log Group for Prepare Bedrock Batch Lambda
 resource "aws_cloudwatch_log_group" "prepare_bedrock_batch_logs" {
   name              = "/aws/lambda/${var.project_name}-prepare-bedrock-batch"
@@ -369,7 +407,9 @@ resource "aws_iam_role_policy" "lambda_s3_access" {
           "arn:aws:s3:::${var.textract_output_bucket_name}",
           "arn:aws:s3:::${var.textract_output_bucket_name}/*",
           "arn:aws:s3:::${var.bedrock_batch_bucket_name}",
-          "arn:aws:s3:::${var.bedrock_batch_bucket_name}/*"
+          "arn:aws:s3:::${var.bedrock_batch_bucket_name}/*",
+          "arn:aws:s3:::${var.manifest_bucket_name}",
+          "arn:aws:s3:::${var.manifest_bucket_name}/*"
         ]
       }
     ]
@@ -418,7 +458,8 @@ resource "aws_iam_role_policy" "sfn_lambda_invoke" {
         Resource = [
           aws_lambda_function.store_token.arn,
           aws_lambda_function.textract_results.arn,
-          aws_lambda_function.prepare_bedrock_batch.arn
+          aws_lambda_function.prepare_bedrock_batch.arn,
+          aws_lambda_function.enrich_documents.arn
         ]
       }
     ]
@@ -510,6 +551,40 @@ resource "aws_iam_role_policy" "sfn_start_execution" {
           "states:StopExecution"
         ]
         Resource = "*"
+      }
+    ]
+  })
+}
+
+# Policy for Lambda to call Bedrock InvokeModel (for inline enrichment)
+resource "aws_iam_role_policy" "lambda_bedrock_invoke" {
+  name = "lambda-bedrock-invoke-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock:InvokeModel"]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Policy for Step Functions to trigger Bedrock KB ingestion
+resource "aws_iam_role_policy" "sfn_bedrock_kb" {
+  name = "sfn-bedrock-kb-policy"
+  role = aws_iam_role.sfn_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock:StartIngestionJob"]
+        Resource = "arn:aws:bedrock:*:*:knowledge-base/${var.knowledge_base_id}"
       }
     ]
   })
@@ -680,6 +755,40 @@ resource "aws_sfn_state_machine" "simple_state_machine" {
           }
         }
         OutputPath = "$.Payload"
+        Next       = "EnrichDocuments"
+        Catch = [{
+          ErrorEquals = ["States.ALL"]
+          Next        = "HandleBedrockError"
+        }]
+      }
+
+      # Call Nova Pro inline to extract metadata and write .metadata.json files
+      EnrichDocuments = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::lambda:invoke"
+        Parameters = {
+          FunctionName = aws_lambda_function.enrich_documents.arn
+          Payload = {
+            "mapResults.$" = "$"
+          }
+        }
+        ResultPath = "$.enrichmentResult"
+        Next       = "StartKBIngestionJob"
+        Catch = [{
+          ErrorEquals = ["States.ALL"]
+          Next        = "HandleBedrockError"
+        }]
+      }
+
+      # Trigger Bedrock KB to re-embed all documents
+      StartKBIngestionJob = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::aws-sdk:bedrockagent:startIngestionJob"
+        Parameters = {
+          KnowledgeBaseId = var.knowledge_base_id
+          DataSourceId    = var.data_source_id
+        }
+        ResultPath = "$.ingestionJob"
         End        = true
         Catch = [{
           ErrorEquals = ["States.ALL"]

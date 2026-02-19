@@ -27,3 +27,23 @@ output "bedrock_batch_bucket_arn" {
   description = "ARN of the Bedrock batch S3 bucket"
   value       = aws_s3_bucket.bedrock_batch_bucket.arn
 }
+
+output "knowledge_base_id" {
+  description = "ID of the Bedrock Knowledge Base"
+  value       = aws_bedrockagent_knowledge_base.main.id
+}
+
+output "knowledge_base_arn" {
+  description = "ARN of the Bedrock Knowledge Base"
+  value       = aws_bedrockagent_knowledge_base.main.arn
+}
+
+output "data_source_id" {
+  description = "ID of the Bedrock Knowledge Base data source"
+  value       = aws_bedrockagent_data_source.manifest.data_source_id
+}
+
+output "vector_bucket_arn" {
+  description = "ARN of the S3 Vectors vector bucket"
+  value       = aws_s3vectors_vector_bucket.kb_vectors.vector_bucket_arn
+}
