@@ -38,3 +38,11 @@ variable "bedrock_batch_bucket_arn" {
   description = "ARN of the S3 bucket for Bedrock batch files"
   type        = string
 }
+
+variable "bedrock_model_id" {
+  description = "Bedrock model ID to use for batch inference"
+  type        = string
+  default     = "amazon.nova-pro-v1:0"
+}
+
+

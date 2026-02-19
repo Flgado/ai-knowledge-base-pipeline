@@ -30,6 +30,14 @@ build:
 	cd lambdas/prepare-bedrock-batch && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
 	zip -j lambda.zip bootstrap
+	@echo "Building bedrock-callback Lambda..."
+	cd lambdas/bedrock-callback && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
+	@echo "Building bedrock-extractor Lambda..."
+	cd lambdas/bedrock-extractor && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	zip -j lambda.zip bootstrap
 	@echo "All Lambdas built successfully!"
 
 # Initialize Terraform
