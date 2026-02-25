@@ -36,8 +36,6 @@ module "pipeline" {
   manifest_bucket_arn          = module.knowledge_base.manifest_bucket_arn
   textract_output_bucket_name  = module.knowledge_base.textract_output_bucket_name
   textract_output_bucket_arn   = module.knowledge_base.textract_output_bucket_arn
-  bedrock_batch_bucket_name    = module.knowledge_base.bedrock_batch_bucket_name
-  bedrock_batch_bucket_arn     = module.knowledge_base.bedrock_batch_bucket_arn
   knowledge_base_id            = module.knowledge_base.knowledge_base_id
   data_source_id               = module.knowledge_base.data_source_id
 

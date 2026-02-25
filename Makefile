@@ -14,33 +14,17 @@ help:
 # Build Lambda function
 build:
 	@echo "Building Lambda functions..."
-	@echo "Building store-token Lambda..."
-	cd lambdas/store-token && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
-	zip -j lambda.zip bootstrap
 	@echo "Building textract-callback Lambda..."
 	cd lambdas/textract-callback && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap . && \
 	zip -j lambda.zip bootstrap
 	@echo "Building textract-results Lambda..."
 	cd lambdas/textract-results && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
-	zip -j lambda.zip bootstrap
-	@echo "Building prepare-bedrock-batch Lambda..."
-	cd lambdas/prepare-bedrock-batch && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
-	zip -j lambda.zip bootstrap
-	@echo "Building bedrock-callback Lambda..."
-	cd lambdas/bedrock-callback && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
-	zip -j lambda.zip bootstrap
-	@echo "Building bedrock-extractor Lambda..."
-	cd lambdas/bedrock-extractor && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap . && \
 	zip -j lambda.zip bootstrap
 	@echo "Building enrich-documents Lambda..."
 	cd lambdas/enrich-documents && \
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap main.go && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap . && \
 	zip -j lambda.zip bootstrap
 	@echo "All Lambdas built successfully!"
 
@@ -72,16 +56,16 @@ destroy:
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	rm -f lambdas/hello-world/bootstrap
-	rm -f lambdas/hello-world/lambda.zip
-	rm -f lambdas/store-token/bootstrap
-	rm -f lambdas/store-token/lambda.zip
 	rm -f lambdas/textract-callback/bootstrap
 	rm -f lambdas/textract-callback/lambda.zip
 	rm -f lambdas/textract-results/bootstrap
 	rm -f lambdas/textract-results/lambda.zip
 	rm -f lambdas/enrich-documents/bootstrap
 	rm -f lambdas/enrich-documents/lambda.zip
+	rm -f lambdas/bedrock-callback/bootstrap
+	rm -f lambdas/bedrock-callback/lambda.zip
+	rm -f lambdas/bedrock-extractor/bootstrap
+	rm -f lambdas/bedrock-extractor/lambda.zip
 	@echo "Clean complete!"
 
 # Test the pipeline by uploading a manifest

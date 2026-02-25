@@ -108,45 +108,9 @@ resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   role       = aws_iam_role.lambda_role.name
 }
 
-# -----------------------------------------------------------------------------
-# Lambda: Store Token
-# -----------------------------------------------------------------------------
-
-# CloudWatch Log Group for Store Token Lambda
-resource "aws_cloudwatch_log_group" "store_token_logs" {
-  name              = "/aws/lambda/${var.project_name}-store-token"
-  retention_in_days = 7
-
-  tags = {
-    Name = "${var.project_name} Store Token Lambda Logs"
-  }
-}
-
-# Lambda Function: Store Token
-resource "aws_lambda_function" "store_token" {
-  filename         = "${path.module}/../../lambdas/store-token/lambda.zip"
-  function_name    = "${var.project_name}-store-token"
-  role            = aws_iam_role.lambda_role.arn
-  handler         = "bootstrap"
-  source_code_hash = filebase64sha256("${path.module}/../../lambdas/store-token/lambda.zip")
-  runtime         = "provided.al2023"
-  timeout         = 30
-  memory_size     = 256
-
-  environment {
-    variables = {
-      DYNAMODB_TABLE = aws_dynamodb_table.task_tokens.name
-    }
-  }
-
-  depends_on = [
-    aws_cloudwatch_log_group.store_token_logs
-  ]
-
-  tags = {
-    Name = "${var.project_name} Store Token Lambda"
-  }
-}
+# store-token Lambda removed — Step Functions writes the task token to DynamoDB
+# natively using arn:aws:states:::aws-sdk:dynamodb:putItem.waitForTaskToken,
+# so no Lambda is needed for this step.
 
 # -----------------------------------------------------------------------------
 # Lambda: Textract Callback Handler
@@ -286,42 +250,8 @@ resource "aws_lambda_function" "enrich_documents" {
   }
 }
 
-# CloudWatch Log Group for Prepare Bedrock Batch Lambda
-resource "aws_cloudwatch_log_group" "prepare_bedrock_batch_logs" {
-  name              = "/aws/lambda/${var.project_name}-prepare-bedrock-batch"
-  retention_in_days = 7
-
-  tags = {
-    Name = "${var.project_name} Prepare Bedrock Batch Lambda Logs"
-  }
-}
-
-# Lambda Function: Prepare Bedrock Batch
-resource "aws_lambda_function" "prepare_bedrock_batch" {
-  filename         = "${path.module}/../../lambdas/prepare-bedrock-batch/lambda.zip"
-  function_name    = "${var.project_name}-prepare-bedrock-batch"
-  role            = aws_iam_role.lambda_role.arn
-  handler         = "bootstrap"
-  source_code_hash = filebase64sha256("${path.module}/../../lambdas/prepare-bedrock-batch/lambda.zip")
-  runtime         = "provided.al2023"
-  timeout         = 300
-  memory_size     = 1024
-
-  environment {
-    variables = {
-      TEXTRACT_BUCKET = var.textract_output_bucket_name
-      BEDROCK_BUCKET  = var.bedrock_batch_bucket_name
-    }
-  }
-
-  depends_on = [
-    aws_cloudwatch_log_group.prepare_bedrock_batch_logs
-  ]
-
-  tags = {
-    Name = "${var.project_name} Prepare Bedrock Batch Lambda"
-  }
-}
+# prepare-bedrock-batch Lambda removed — Nova Pro is called inline by
+# enrich-documents Lambda, so no batch JSONL preparation step is needed.
 
 # =============================================================================
 # IAM Policies for Lambda Functions
@@ -406,8 +336,6 @@ resource "aws_iam_role_policy" "lambda_s3_access" {
         Resource = [
           "arn:aws:s3:::${var.textract_output_bucket_name}",
           "arn:aws:s3:::${var.textract_output_bucket_name}/*",
-          "arn:aws:s3:::${var.bedrock_batch_bucket_name}",
-          "arn:aws:s3:::${var.bedrock_batch_bucket_name}/*",
           "arn:aws:s3:::${var.manifest_bucket_name}",
           "arn:aws:s3:::${var.manifest_bucket_name}/*"
         ]
@@ -456,9 +384,7 @@ resource "aws_iam_role_policy" "sfn_lambda_invoke" {
           "lambda:InvokeFunction"
         ]
         Resource = [
-          aws_lambda_function.store_token.arn,
           aws_lambda_function.textract_results.arn,
-          aws_lambda_function.prepare_bedrock_batch.arn,
           aws_lambda_function.enrich_documents.arn
         ]
       }
@@ -741,25 +667,7 @@ resource "aws_sfn_state_machine" "simple_state_machine" {
         MaxConcurrency = 10
         Label          = "ProcessFiles"
         ResultPath     = "$.mapResults"
-        Next           = "PrepareBedrockBatch"
-      }
-
-      # After all files are processed, prepare Bedrock batch file
-      PrepareBedrockBatch = {
-        Type     = "Task"
-        Resource = "arn:aws:states:::lambda:invoke"
-        Parameters = {
-          FunctionName = aws_lambda_function.prepare_bedrock_batch.arn
-          Payload = {
-            "mapResults.$" = "$.mapResults"
-          }
-        }
-        OutputPath = "$.Payload"
-        Next       = "EnrichDocuments"
-        Catch = [{
-          ErrorEquals = ["States.ALL"]
-          Next        = "HandleBedrockError"
-        }]
+        Next           = "EnrichDocuments"
       }
 
       # Call Nova Pro inline to extract metadata and write .metadata.json files
@@ -769,7 +677,7 @@ resource "aws_sfn_state_machine" "simple_state_machine" {
         Parameters = {
           FunctionName = aws_lambda_function.enrich_documents.arn
           Payload = {
-            "mapResults.$" = "$"
+            "mapResults.$" = "$.mapResults"
           }
         }
         ResultPath = "$.enrichmentResult"
