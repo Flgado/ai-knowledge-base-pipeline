@@ -109,7 +109,6 @@ func (s *AskGym) Handler(ctx context.Context, event events.APIGatewayV2HTTPReque
 		answer = aws.ToString(out.Output.Text)
 	}
 
-	// return the session ID so the client can pass it in the next request
 	outSessionID := aws.ToString(out.SessionId)
 
 	body, _ := json.Marshal(askResponse{Answer: answer, SessionID: outSessionID})
