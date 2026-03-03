@@ -45,4 +45,10 @@ variable "data_source_id" {
   type        = string
 }
 
+variable "bedrock_query_model_arn" {
+  description = "Model ARN (or cross-region inference profile ID) used by the ask-gym Lambda for retrieve-and-generate"
+  type        = string
+  default     = "eu.amazon.nova-lite-v1:0"
+}
+
 

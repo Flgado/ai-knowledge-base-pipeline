@@ -42,3 +42,8 @@ output "data_source_id" {
   description = "ID of the Bedrock Knowledge Base data source"
   value       = module.knowledge_base.data_source_id
 }
+
+output "ask_gym_api_url" {
+  description = "FitBot API endpoint — POST /ask with X-Gym-Id header"
+  value       = module.pipeline.ask_gym_api_url
+}

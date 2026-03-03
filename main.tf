@@ -38,6 +38,7 @@ module "pipeline" {
   textract_output_bucket_arn   = module.knowledge_base.textract_output_bucket_arn
   knowledge_base_id            = module.knowledge_base.knowledge_base_id
   data_source_id               = module.knowledge_base.data_source_id
+  bedrock_query_model_arn      = "eu.amazon.nova-lite-v1:0"
 
   # Module depends on knowledge_base to ensure buckets are created first
   depends_on = [module.knowledge_base]

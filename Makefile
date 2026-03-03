@@ -26,6 +26,10 @@ build:
 	cd lambdas/enrich-documents && \
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap . && \
 	zip -j lambda.zip bootstrap
+	@echo "Building ask-gym Lambda..."
+	cd lambdas/ask-gym && \
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags lambda.norpc -o bootstrap . && \
+	zip -j lambda.zip bootstrap
 	@echo "All Lambdas built successfully!"
 
 # Initialize Terraform

@@ -129,7 +129,7 @@ resource "aws_iam_role_policy" "bedrock_kb_s3vectors_policy" {
 }
 
 # ==============================================================
-# S3 Vectors - cheap vector store (~$0-2/month)
+# S3 Vectors resources for vector storage and indexing
 # ==============================================================
 
 resource "aws_s3vectors_vector_bucket" "kb_vectors" {
